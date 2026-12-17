@@ -5,11 +5,12 @@ import "github.com/sqlc-dev/sqlc/internal/sql/format"
 type OnConflictClause struct {
 	Tag NodeTag[OnConflictClause] `json:"tag"`
 
-	Action      OnConflictAction `json:"action"`
-	Infer       *InferClause     `json:"infer,omitempty"`
-	TargetList  *List            `json:"target_list,omitempty"`
-	WhereClause Node             `json:"where_clause,omitempty"`
-	Location    int              `json:"location"`
+	Strength    LockClauseStrength `json:"strength,omitempty"`
+	Action      OnConflictAction   `json:"action"`
+	Infer       *InferClause       `json:"infer,omitempty"`
+	TargetList  *List              `json:"target_list,omitempty"`
+	WhereClause Node               `json:"where_clause,omitempty"`
+	Location    int                `json:"location"`
 }
 
 func (n *OnConflictClause) Pos() int {
@@ -22,6 +23,7 @@ const (
 	OnConflictActionNone      OnConflictAction = 1
 	OnConflictActionNothing   OnConflictAction = 2
 	OnConflictActionUpdate    OnConflictAction = 3
+	OnConflictActionSelect    OnConflictAction = 4
 )
 
 func (n *OnConflictClause) Format(buf *TrackedBuffer, d format.Dialect) {
@@ -36,6 +38,16 @@ func (n *OnConflictClause) Format(buf *TrackedBuffer, d format.Dialect) {
 	switch n.Action {
 	case OnConflictActionNothing:
 		buf.WriteString("DO NOTHING")
+	case OnConflictActionSelect:
+		buf.WriteString("DO SELECT")
+		if n.Strength > LockClauseStrengthNone {
+			buf.WriteString(" ")
+			(&LockingClause{Strength: n.Strength}).Format(buf, d)
+		}
+		if set(n.WhereClause) {
+			buf.WriteString(" WHERE ")
+			buf.condition(n.WhereClause, d)
+		}
 	case OnConflictActionUpdate:
 		buf.WriteString("DO UPDATE SET")
 		buf.Group()

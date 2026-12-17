@@ -166,7 +166,7 @@ func (p *Parser) ParseFile(r io.Reader) (*ast.File, error) {
 		return nil, err
 	}
 	contents := string(blob)
-	parsed, err := parser.ParseFile(contents)
+	parsed, actions, err := parsePostgresFile(contents)
 	if err != nil {
 		pErr := normalizeErr(err)
 		return nil, pErr
@@ -174,6 +174,7 @@ func (p *Parser) ParseFile(r io.Reader) (*ast.File, error) {
 	tree := parsed.ParseResult
 
 	var stmts []ast.Statement
+	var restored int
 	// PostgreSQL 18 changed stmt_location to point at the statement's first
 	// token. The rest of the compiler expects the earlier convention, where a
 	// statement begins where the previous one ended and so carries its leading
@@ -208,6 +209,13 @@ func (p *Parser) ParseFile(r io.Reader) (*ast.File, error) {
 		if n == nil {
 			return nil, fmt.Errorf("unexpected nil node")
 		}
+		if len(actions) != 0 {
+			count, err := actions.restore(n)
+			if err != nil {
+				return nil, err
+			}
+			restored += count
+		}
 		stmts = append(stmts, ast.Statement{
 			Raw: &ast.RawStmt{
 				Stmt:         n,
@@ -217,6 +225,9 @@ func (p *Parser) ParseFile(r io.Reader) (*ast.File, error) {
 		})
 	}
 
+	if restored != len(actions) {
+		return nil, fmt.Errorf("DO SELECT outside a supported ON CONFLICT clause")
+	}
 	var comments []ast.Comment
 	for _, tok := range parsed.Comments {
 		comments = append(comments, ast.Comment{
